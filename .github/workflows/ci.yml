@@ -37,6 +37,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
       - name: Test
         run: npm test
       - name: Install the bb CLI
