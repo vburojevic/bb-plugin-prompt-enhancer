@@ -25,7 +25,12 @@ async function waitFor(check: () => boolean, label: string): Promise<void> {
 
 /** A loaded plugin with one scope thread and a child whose output we control. */
 async function setup() {
-  const child = { output: null as string | null, spawned: 0 };
+  const child = {
+    output: null as string | null,
+    spawned: 0,
+    /** When each spawned child was created, as bb stamps it during spawn. */
+    createdAt: new Map<string, number>(),
+  };
   const { bb, harness } = createFakePluginHost({
     pluginId: "prompt-enhancer",
     sdk: {
@@ -47,10 +52,13 @@ async function setup() {
         // Each spawn is a fresh child: thr_child, thr_child-2, thr_child-3.
         spawn: async () => {
           child.spawned += 1;
+          const id = child.spawned === 1 ? CHILD : `${CHILD}-${child.spawned}`;
+          child.createdAt.set(id, Date.now());
           return makeThreadResponse({
-            id: child.spawned === 1 ? CHILD : `${CHILD}-${child.spawned}`,
+            id,
             projectId: "proj_1",
             providerId: "claude-code",
+            createdAt: child.createdAt.get(id),
           });
         },
         stop: async () => ({}),
@@ -204,11 +212,15 @@ test("a provider that never starts shows bb's cause, after the retries", async (
   const id = await start();
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     await waitFor(() => child.spawned === attempt, `spawn ${attempt}`);
+    const childId = attempt === 1 ? CHILD : `${CHILD}-${attempt}`;
+    // The child's real creation time: like bb, the host holds its events
+    // until the spawn that created it has replied to the plugin.
     await harness.behavior.emitThreadEvent("thread.failed", {
       thread: makeThreadResponse({
-        id: attempt === 1 ? CHILD : `${CHILD}-${attempt}`,
+        id: childId,
         projectId: "proj_1",
         status: "error",
+        createdAt: child.createdAt.get(childId),
       }),
       error: "Command thread.start failed",
     });
